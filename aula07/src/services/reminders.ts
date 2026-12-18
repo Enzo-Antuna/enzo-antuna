@@ -37,7 +37,7 @@ export function useReminders() {
 }
 
 export async function schedule(habitId: string) {
-  if (Platform.OS === 'web') return Alert.alert('Use o aplicativo Android ou iOS para agendar.');
+  if (Platform.OS === 'web') return window.alert('Use o aplicativo Android ou iOS para agendar.');
   try {
     if (Platform.OS === 'android') {
       await Notifications.setNotificationChannelAsync(channelId, {
@@ -53,7 +53,7 @@ export async function schedule(habitId: string) {
       content: { title: 'Hora do hábito', body: 'Toque para abrir os detalhes.', data: { habitId }, sound: 'default' },
       trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: 5, channelId },
     });
-    Alert.alert('Lembrete agendado para daqui a 5 segundos.');
+    Alert.alert('Lembrete agendado para daqui a aproximadamente 5 segundos.');
   } catch {
     Alert.alert('Não foi possível agendar o lembrete.');
   }

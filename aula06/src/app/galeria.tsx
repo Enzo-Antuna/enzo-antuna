@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Button, FlatList, StyleSheet, Text, View } from 'react-native';
+import { Button, FlatList, StyleSheet, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { MiniaturaFoto } from '../components/miniatura-foto';
 
@@ -7,6 +7,7 @@ const limite = 6;
 
 export default function TelaGaleria() {
   const [fotos, setFotos] = useState<ImagePicker.ImagePickerAsset[]>([]);
+  const [erro, setErro] = useState('');
 
   async function escolherVarias() {
     try {
@@ -16,18 +17,20 @@ export default function TelaGaleria() {
       });
       if (resultado.canceled) return;
       if (resultado.assets.length > limite) {
-        Alert.alert('Selecione no máximo seis fotos.');
+        setErro('Selecione no máximo seis fotos.');
         return;
       }
+      setErro('');
       setFotos(resultado.assets);
     } catch {
-      Alert.alert('Não foi possível abrir a galeria. Tente novamente.');
+      setErro('Não foi possível abrir a galeria. Tente novamente.');
     }
   }
 
   return (
     <View style={estilos.tela}>
       <Button color="#b54009" onPress={escolherVarias} title="Escolher até 6 fotos" />
+      {erro && <Text accessibilityRole="alert">{erro}</Text>}
       <FlatList
         data={fotos}
         keyExtractor={(foto) => foto.uri}
