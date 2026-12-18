@@ -1,0 +1,134 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Standalone IAM-authenticated habits API; no integration with the offline app.
+
+Resources:
+  HabitsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: owner
+          AttributeType: S
+        - AttributeName: id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: owner
+          KeyType: HASH
+        - AttributeName: id
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: '$default'
+      Auth:
+        EnableIamAuthorizer: true
+        DefaultAuthorizer: AWS_IAM
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 10
+        ThrottlingRateLimit: 5
+
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: HabitsOnly
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:Query
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:DeleteItem
+                Resource: !GetAtt HabitsTable.Arn
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/${AWS::StackName}-habits:*'
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    DependsOn: FunctionLogGroup
+    Properties:
+      FunctionName: !Sub '${AWS::StackName}-habits'
+      Role: !GetAtt ExecutionRole.Arn
+      Runtime: nodejs24.x
+      Architectures: [arm64]
+      Handler: src/index.handler
+      CodeUri: .
+      MemorySize: 128
+      Timeout: 10
+      ReservedConcurrentExecutions: 2
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref HabitsTable
+      Events:
+        Health:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /health
+            Method: GET
+            Auth:
+              Authorizer: NONE
+        ListHabits:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /habits
+            Method: GET
+        CreateHabit:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /habits
+            Method: POST
+        ReadHabit:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /habits/{id}
+            Method: GET
+        ReplaceHabit:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /habits/{id}
+            Method: PUT
+        DeleteHabit:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /habits/{id}
+            Method: DELETE
+
+  FunctionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AWS::StackName}-habits'
+      RetentionInDays: 14
+
+Outputs:
+  ApiUrl:
+    Description: Public health endpoint; habits routes require SigV4.
+    Value: !Sub 'https://${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}'
+  HabitsTableName:
+    Value: !Ref HabitsTable
+  HabitsInvokeArn:
+    Description: Resource scope for client execute-api Invoke policy.
+    Value: !Sub 'arn:${AWS::Partition}:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/$default/*/habits*'
