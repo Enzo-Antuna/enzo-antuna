@@ -1,0 +1,45 @@
+name: Publicar APK verificado
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: ID da execução Mobile em main
+        type: string
+        required: true
+      tag:
+        description: Tag anotada já criada no mesmo commit
+        type: string
+        required: true
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.run_id }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Conferir origem, commit e aprovação dos checks
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+(-demo[.][0-9]+)?$ ]]
+          test "$(git cat-file -t "refs/tags/$TAG")" = tag
+          test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" | jq -e --arg sha "$GITHUB_SHA" '.head_sha == $sha and .head_branch == "main" and .path == ".github/workflows/mobile.yml" and .conclusion == "success" and (.event == "push" or .event == "workflow_dispatch")'
+          gh run list --workflow backend.yml --commit "$GITHUB_SHA" --branch main --json conclusion --limit 1 | jq -e '.[0].conclusion == "success"'
+          gh run download "$RUN_ID" -n "apk-$GITHUB_SHA" -D verified
+          cd verified
+          sha256sum -c SHA256SUMS
+          if [[ "$TAG" == *-demo.* ]]; then
+            test -f habitos-demo.apk
+            gh release create "$TAG" habitos-demo.apk SHA256SUMS --verify-tag --prerelease --title "Hábitos $TAG" --notes 'Demonstração Android arm64/x86_64 da aula 08. Expo Prebuild + Gradle, assinatura temporária. Não é o build do EAS. Dados locais.'
+          else
+            test -f habitos-eas.apk
+            gh release create "$TAG" habitos-eas.apk SHA256SUMS --verify-tag --title "Hábitos $TAG" --notes 'Aula 08: APK Android gerado no Expo EAS, com hábitos, tema e foco persistidos localmente.'
+          fi
